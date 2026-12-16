@@ -1,0 +1,4 @@
+# Ingest, chunking and the unit tests are stdlib only.
+# Retrieval experiments:
+numpy>=1.26
+sentence-transformers>=3.0

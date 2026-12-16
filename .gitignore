@@ -1,0 +1,14 @@
+# downloaded and generated data: rebuild with scripts/fetch_filings.py and scripts/build_text.py
+data/
+# local secrets (your SEC User-Agent lives here)
+.env
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+# eval run outputs (results that matter get copied into DECISIONS.md)
+eval/runs/
+.DS_Store
