@@ -1,0 +1,57 @@
+{
+  "AAPL_10-K_2026-09-26": {
+    "ticker": "AAPL",
+    "cik": 320193,
+    "company": "Apple Inc.",
+    "form": "10-K",
+    "accession": "0000320193-26-000026",
+    "filing_date": "2026-11-03",
+    "report_date": "2026-09-26",
+    "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm",
+    "sha256": "e0e5c702dbeeed52ac23b97d53d360cd7ebfda20376bb89b37829c989e2f9b94"
+  },
+  "KO_10-K_2025-12-31": {
+    "ticker": "KO",
+    "cik": 21344,
+    "company": "COCA COLA CO",
+    "form": "10-K",
+    "accession": "0001628280-26-010047",
+    "filing_date": "2026-02-20",
+    "report_date": "2025-12-31",
+    "url": "https://www.sec.gov/Archives/edgar/data/21344/000162828026010047/ko-20251231.htm",
+    "sha256": "80371f0d26ff0b6efe3b9a6003ee58372926a07b755e78cb68d708527c63a6ca"
+  },
+  "MSFT_10-K_2026-06-30": {
+    "ticker": "MSFT",
+    "cik": 789019,
+    "company": "MICROSOFT CORP",
+    "form": "10-K",
+    "accession": "0001193125-26-323660",
+    "filing_date": "2026-07-29",
+    "report_date": "2026-06-30",
+    "url": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/msft-20260630.htm",
+    "sha256": "35854507fd6747fa1ead943d3a89f41fe4912e6e3ec2b78150a896cd81b002cd"
+  },
+  "NVDA_10-K_2026-01-25": {
+    "ticker": "NVDA",
+    "cik": 1045810,
+    "company": "NVIDIA CORP",
+    "form": "10-K",
+    "accession": "0001045810-26-000021",
+    "filing_date": "2026-02-25",
+    "report_date": "2026-01-25",
+    "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+    "sha256": "721aea998aeb64d630e18da2dab2601e2921ce509817635ce2e5358206fa2f09"
+  },
+  "TSLA_10-K_2025-12-31": {
+    "ticker": "TSLA",
+    "cik": 1318605,
+    "company": "Tesla, Inc.",
+    "form": "10-K",
+    "accession": "0001628280-26-003952",
+    "filing_date": "2026-01-29",
+    "report_date": "2025-12-31",
+    "url": "https://www.sec.gov/Archives/edgar/data/1318605/000162828026003952/tsla-20251231.htm",
+    "sha256": "49ad056f17465f0dcfd85f6b23924aeadcdcd5e638802d37455f16440e5c9c58"
+  }
+}

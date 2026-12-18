@@ -2,6 +2,7 @@
 #   python -m unittest discover -s tests -v
 import sys
 import unittest
+import re
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -163,6 +164,67 @@ def _():
     ch = C.structural_chunks(DOC, heading=r"^Item \d+[A-C]?\..*$")
     invariants(DOC, ch)
     assert [c.text.split("\n")[0] for c in ch] == ["Item 7. Management's Discussion and Analysis", "Item 1A. Risk Factors"]
+    assert {c.strategy for c in ch} == {"structural"}
+
+
+@check("TENK_HEADING: lowercase Item heading matches")
+def _():
+    heading = "Item 7. Management's Discussion and Analysis"
+    assert re.search(C.TENK_HEADING, heading), heading
+
+
+@check("TENK_HEADING: uppercase ITEM 7A heading matches")
+def _():
+    heading = "ITEM 7A. QUANTITATIVE AND QUALITATIVE DISCLOSURES ABOUT MARKET RISK"
+    assert re.search(C.TENK_HEADING, heading), heading
+
+
+@check("TENK_HEADING: table-of-contents rows do not match")
+def _():
+    rows = [
+        "Item 7. | Management's Discussion and Analysis | 35",
+        "ITEM 7A. | Quantitative and Qualitative Disclosures About Market Risk | 48",
+        "Item 1A. | Risk Factors | 12",
+    ]
+
+    for row in rows:
+        assert not re.search(C.TENK_HEADING, row), (
+            f"incorrectly matched TOC row: {row!r}"
+        )
+
+
+@check("structural: ignores SEC table of contents and splits at body headings")
+def _():
+    preamble = (
+        "TABLE OF CONTENTS\n"
+        "Item 7. | Management's Discussion and Analysis | 35\n"
+        "Item 7A. | Market Risk | 48"
+    )
+
+    section1 = (
+        "ITEM 7. MANAGEMENT'S DISCUSSION AND ANALYSIS\n\n"
+        "Revenue increased by 12% during the fiscal year."
+    )
+
+    section2 = (
+        "ITEM 7A. QUANTITATIVE AND QUALITATIVE DISCLOSURES ABOUT MARKET RISK\n\n"
+        "The company is exposed to foreign currency risk."
+    )
+
+    d = preamble + "\n\n" + section1 + "\n\n" + section2
+
+    ch = C.structural_chunks(d, heading=C.TENK_HEADING)
+
+    invariants(d, ch)
+
+    assert len(ch) == 3, [c.text for c in ch]
+
+    assert [c.text for c in ch] == [
+        preamble,
+        section1,
+        section2,
+    ], [c.text for c in ch]
+
     assert {c.strategy for c in ch} == {"structural"}
 
 

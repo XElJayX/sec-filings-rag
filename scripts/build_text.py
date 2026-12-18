@@ -10,9 +10,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+from secrag.chunking import TENK_HEADING  # noqa: E402
 from secrag.ingest import html_to_text  # noqa: E402
 
-ITEM_HEADING = re.compile(r"^Item \d+[A-C]?\..*$", re.MULTILINE)
+ITEM_HEADING = re.compile(TENK_HEADING, re.MULTILINE)
 
 
 def main():
@@ -25,7 +26,7 @@ def main():
         (out_dir / f"{doc_id}.txt").write_text(text, encoding="utf-8")
         heads = len(ITEM_HEADING.findall(text))
         print(f"{doc_id:26s} {len(html) / 1e6:6.2f} MB html -> {len(text) / 1e3:7.0f}k chars "
-              f"(~{len(text) // 4 / 1e3:.0f}k tokens), {heads} 'Item N.' lines")
+              f"(~{len(text) // 4 / 1e3:.0f}k tokens), {heads} body Item headings")
 
 
 if __name__ == "__main__":

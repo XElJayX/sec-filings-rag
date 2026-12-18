@@ -22,7 +22,8 @@ flowchart LR
 
 | Path | What |
 |---|---|
-| `src/secrag/edgar.py` | EDGAR client: latest 10-K per company, polite User-Agent + rate limit |
+| `src/secrag/edgar.py` | EDGAR client: latest 10-K per company, polite User-Agent + rate limit, sha256-verified lock |
+| `filings.lock.json` | the exact filings (accession, URL, sha256) every golden question and result is pinned to |
 | `src/secrag/ingest.py` | inline-XBRL HTML to text: hidden facts dropped, tables kept as `a \| b \| c` rows |
 | `src/secrag/chunking.py` | fixed, sentence, recursive, structural (10-K Items), semantic chunkers + recall@k |
 | `src/secrag/golden.py` | golden-set loader: evidence stored as quotes, located in the text at load time |
@@ -35,7 +36,7 @@ flowchart LR
 ```bash
 cp .env.example .env              # put your name + email in SEC_USER_AGENT (EDGAR requires it)
 python -m unittest discover -s tests -v
-python scripts/fetch_filings.py   # 5 latest 10-Ks into data/ (gitignored)
+python scripts/fetch_filings.py   # the 5 10-Ks pinned in filings.lock.json, sha256-verified, into data/ (gitignored)
 python scripts/build_text.py
 python eval/find_quote.py --check
 ```

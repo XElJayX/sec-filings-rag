@@ -169,7 +169,7 @@ def structural_chunks(doc, heading=r"^#{1,6} .*$"):
     """cut at every line matching `heading` (re.MULTILINE). A chunk = the heading line + everything
     until the next heading. Text before the first heading is its own chunk. Trim each; skip empty ones.
     A chunk that is ONLY a heading line gets merged into the next chunk (no header-only chunks).
-    For 10-Ks, call it with heading=r"^Item \\d+[A-C]?\\..*$". Strategy name "structural"."""
+    For 10-Ks, call it with heading=TENK_HEADING (body Items only, any case). Strategy name "structural"."""
     matches = list(re.finditer(heading,doc,re.MULTILINE))
     boundaries = [0] + [m.start() for m in matches] + [len(doc)]
     chunks = []

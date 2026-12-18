@@ -9,9 +9,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+from secrag.chunking import TENK_HEADING  # noqa: E402
 from secrag.golden import TEXT_DIR, load_golden, load_text  # noqa: E402
 
-ITEM_HEADING = re.compile(r"^Item \d+[A-C]?\..*$", re.MULTILINE)
+ITEM_HEADING = re.compile(TENK_HEADING, re.MULTILINE)
 
 
 def section_of(text, pos):
@@ -30,6 +31,8 @@ def main(argv):
         for it in items:
             kinds[it.kind] = kinds.get(it.kind, 0) + 1
         docs = sorted({it.doc_id for it in items})
+        with_alts = sum(1 for it in items if it.alt_spans)
+        print(f"{with_alts} questions have alt_quotes ({sum(len(it.alt_spans) for it in items)} alt spans)")
         print(f"OK: {len(items)} questions, every quote found exactly once. kinds={kinds} docs={docs}")
         return
     if len(argv) != 2:
