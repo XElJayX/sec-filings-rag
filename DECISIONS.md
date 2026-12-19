@@ -57,6 +57,15 @@ is one), and what would make us revisit it. Newest at the bottom.
   is still < 0.5 after hybrid retrieval -> table-aware chunking that repeats the column-header row in every
   table chunk (this is also D-002's revisit trigger: table questions are the worst category here).
 
+- **Update 2026-12-19 (19/65, revisit (1) fired, decision kept):** with hybrid 1:1 retrieval
+  (`py eval/hybrid_experiment.py`, Table 2), recursive 1500 beat recursive 500 on r@5 by 5 questions (0.73 vs 0.57)
+  and fixed 500/100 by 3 (0.67). But r@k compares unequal context: 5 x 1500 chars = 7,500 vs 2,500. At equal
+  budget: b2.5k fixed 0.67 / recursive 500 0.57 / recursive 1500 **0.47**; b5k 0.77 / 0.70 / 0.70; b10k all 0.80.
+  Recursive 1500 is rejected (worst at equal budget). Fixed vs recursive 500 is a 3-question gap on n=30, inside the
+  noise (a true 10-point gap needs ~155 questions to detect). **Kept recursive 500 as the default; re-decide under
+  the cross-encoder reranker (19/66) on the grown golden set.** Revisit (1) is corrected to compare chunkers at
+  equal character budget, never at equal k.
+
 ## D-005 Golden-set evidence supports alternative quote locations
 
 - **Choice:** `golden.jsonl` supports an optional `alt_quotes` field containing equivalent evidence from
@@ -94,3 +103,45 @@ is one), and what would make us revisit it. Newest at the bottom.
   `doc_id` is in the lock).
 - **Revisit if:** we deliberately move to newer filings: run `--update`, rewrite the affected golden questions,
   re-run every experiment.
+
+## D-007 Hybrid retrieval: BM25 + dense fused with weighted RRF, k = 60, weights 1:1
+
+- **Choice:** each query runs dense (BGE-small cosine) and BM25 (`secrag.bm25`, inverted index, k1 = 1.2,
+  b = 0.75) over the same chunks, takes the top 50 from each, and fuses with `secrag.fusion.rrf` (k = 60, equal
+  weights). The fused list keeps each chunk's rank per retriever (provenance) for the reranker and debugging.
+- **Alternatives:** dense only; BM25 only; RRF with dense x2 or BM25 x2; score interpolation
+  `alpha * bm25 + (1 - alpha) * cosine` (rejected without testing: BM25 scores are unbounded and corpus-dependent,
+  so alpha would need re-tuning on every re-index; ranks are comparable across retrievers).
+- **Evidence:** `py eval/hybrid_experiment.py`, recursive 500 chunks, 30 golden questions, per filing (2026-12-19).
+
+  | retriever | r@1 | r@5 | r@10 | b10k | r@5 fixed / broke vs dense | r@5 table |
+  |---|---|---|---|---|---|---|
+  | dense | 0.27 | 0.50 | 0.70 | 0.80 | - | 0.30 |
+  | bm25 | 0.13 | 0.50 | 0.63 | 0.77 | +4 / -4 | 0.30 |
+  | **hybrid 1:1** | 0.30 | **0.57** | 0.70 | 0.80 | **+4 / -2** | **0.50** |
+  | hybrid dense x2 | 0.37 | 0.57 | 0.67 | 0.80 | +4 / -2 | 0.50 |
+  | hybrid bm25 x2 | 0.27 | 0.57 | 0.67 | 0.70 | +4 / -2 | 0.50 |
+
+  - BM25 alone ties dense but on different questions (+4 / -4), the condition under which fusion helps. (In
+    earlier labs, where BM25 was clearly weaker than dense, equal-vote RRF lost to dense.)
+  - Table questions improve only in the fused list (0.30 -> 0.50); neither retriever alone ranks the row top-5.
+  - +4 / -2 is NOT significant: 6 discordant questions, two-sided sign test p = 0.69. Hybrid is kept because it
+    never did worse on any metric here and fixes the category we care most about, not because it is proven better.
+  - Weights don't separate on r@5; BM25 x2 costs b10k (0.70). Equal weights until evidence says otherwise.
+  - Still missed at r@10 by hybrid 1:1: 9 questions, 6 of them table rows (ko-002, ko-004, ko-005, msft-002,
+    msft-005, nvda-005).
+- **Revisit if:** the grown golden set (dev split) shows a paired difference between hybrid and dense, or between
+  weightings, with p < 0.05; or the reranker (19/66) makes the BM25 leg redundant (rerank over dense top-50 alone
+  matches hybrid); or table recall@10 stays below 0.6 -> table-aware chunking (column-header row repeated in every
+  table chunk).
+
+## Golden set: grow before trusting small differences (plan, 2026-12-19)
+
+- n = 30 detects large effects (structural chunking: ~26 questions) and bugs, not 1-3 question gaps: the 95%
+  interval at p = 0.5 is about +/- 0.18, one multi-hop question is 0.20 of its kind, and a true 10-point paired gap
+  with ~20% disagreement needs ~155 questions for 80% power.
+- Plan before 19/08: grow to ~150, stratified (>= 30 table, >= 30 multi-hop), spread across filings; LLM-drafted
+  candidates allowed but every quote passes `eval/find_quote.py --check` and every question is paraphrased by hand
+  (copied wording would favour BM25). Split once into ~100 dev / ~50 locked test; README numbers come from test.
+- Until then, ties within 3 questions keep the current or simpler option and are logged as "tied at n=30".
+
