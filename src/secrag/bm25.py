@@ -81,7 +81,6 @@ class BM25:
                 for doc_index, score in scores.items()
                 if score > 0
             ]
-        sorted(scores.items(), key=lambda x: (-x[1], x[0]))
         return sorted(
                     results,
                     key=lambda x: (-x[1], x[0])

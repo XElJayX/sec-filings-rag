@@ -66,6 +66,24 @@ is one), and what would make us revisit it. Newest at the bottom.
   the cross-encoder reranker (19/66) on the grown golden set.** Revisit (1) is corrected to compare chunkers at
   equal character budget, never at equal k.
 
+- **Update 2026-12-20 (19/66, re-decided under the reranker, decision kept):** hybrid 1:1 -> MiniLM cross-encoder
+  (`py eval/rerank_experiment.py`, still n=30). Semantic chunking (centroid drift, threshold 0.6) is included for
+  the first time; it was implemented in 19/64 but missing from the original table.
+
+  | chunker + rerank | chunks | avg chars | r@1 N=20 | r@5 N=20 | b2.5k N=20 | r@5 N=50 | ms/q N=20 | stage-1 r@5 table |
+  |---|---|---|---|---|---|---|---|---|
+  | fixed 500/100 | 4785 | 500 | 0.43 | 0.67 | 0.67 | 0.70 | 50 | 0.50 |
+  | **recursive 500** | 4824 | 395 | 0.33 | 0.67 | **0.70** | 0.67 | **49** | 0.50 |
+  | semantic 0.6 | 3253 | 587 | 0.37 | 0.67 | 0.57 | 0.70 | 138 | **0.80** |
+
+  - All three tie on r@5 (within 1 question). Recursive 500 is kept: best b2.5k, no overlap (fixed 500/100 repeats
+    ~20% of every prompt budget), splits at paragraph/sentence boundaries, and it is the incumbent on a tie.
+    Counter-evidence: fixed has r@1 0.43 vs 0.33 (3 questions, inside the noise).
+  - Semantic glues whole tables into one chunk (median 272 chars but p90 1,452, capped at 1,500): the header stays
+    with the rows, so stage-1 table recall is the best seen (0.80), but those chunks spend the prompt budget
+    (b2.5k 0.57) and cost ~3x reranker time. Threshold 0.75 gives 158-char fragments and is worse (r@5 0.53).
+    Rejected; its table result is evidence for revisit (3): table-aware chunking that keeps the header row.
+
 ## D-005 Golden-set evidence supports alternative quote locations
 
 - **Choice:** `golden.jsonl` supports an optional `alt_quotes` field containing equivalent evidence from
@@ -134,6 +152,41 @@ is one), and what would make us revisit it. Newest at the bottom.
   weightings, with p < 0.05; or the reranker (19/66) makes the BM25 leg redundant (rerank over dense top-50 alone
   matches hybrid); or table recall@10 stays below 0.6 -> table-aware chunking (column-header row repeated in every
   table chunk).
+- **Update 2026-12-20 (19/66, reranker revisit checked, BM25 leg kept):** reranking dense top-50 alone gives
+  r@5 0.63 / b2.5k 0.67 vs hybrid top-50 reranked 0.67 / 0.70 (recursive 500, `eval/rerank_experiment.py`
+  Table 2). One question apart, so "redundant" is not shown either way at n=30; the BM25 leg costs milliseconds
+  per query, so it stays.
+
+## D-008 Cross-encoder reranker: MiniLM over hybrid top 20, keep top 5
+
+- **Choice:** `cross-encoder/ms-marco-MiniLM-L-6-v2` (`secrag.rerank`) rescores hybrid 1:1's top **N = 20** chunks
+  (D-007) jointly with the question and keeps the top **K = 5** for the LLM. Scoring is one batched call per query.
+- **Alternatives:**
+  - no reranker: r@5 0.57, the lowest row;
+  - N = 10: the same r@5 today, but the ceiling stays at 0.73, so any better reranker would be capped, and it
+    breaks the N >= 3K rule;
+  - N = 50 / 100: higher ceiling (0.87 / 0.97) but no r@5 gain with this model, for 2.6x / 4.9x the latency.
+- **Evidence:** `py eval/rerank_experiment.py`, Table 1, recursive 500, 30 golden questions, per filing, CPU
+  (2026-12-20).
+
+  | N | ceiling (stage-1 r@N) | r@1 | r@5 | b2.5k | vs N=0 | ms/q |
+  |---|---|---|---|---|---|---|
+  | 0 (no rerank) | 0.73 (r@10) | 0.30 | 0.57 | 0.60 | - | 0 |
+  | 10 | 0.73 | 0.33 | 0.67 | 0.70 | +3 / -0 | 26 |
+  | **20** | 0.83 | 0.33 | **0.67** | 0.70 | **+4 / -1** | **49** |
+  | 50 | 0.87 | 0.33 | 0.67 | 0.70 | +4 / -1 | 129 |
+  | 100 | 0.97 | 0.33 | 0.67 | 0.70 | +4 / -1 | 238 |
+
+  - The lift is small and not yet significant: +4 / -1 on 30 questions (sign test p = 0.38). Kept because it
+    never lowered a metric and costs 49 ms next to a 1-2 s LLM call.
+  - The bottleneck moved from retrieval to the reranker: at N = 100 the evidence is in the candidates for 29 of 30
+    questions, but only 20 reach the top 5, and r@5 is flat from N = 10 to 100.
+  - Likely cause: domain mismatch. MS MARCO is web search queries over prose passages; our misses are mostly
+    pipe-delimited table rows. Narrative and numeric r@5 improved, table stayed at 0.50.
+- **Revisit if:** (1) a finance-tuned reranker, run alongside a stronger general one (e.g. `bge-reranker-base`) as a
+  control on the same top-N candidates, lifts table r@5 by >= 3 questions: switch models and re-sweep N (likely up,
+  since the ceiling at 50 is 0.87); (2) the grown golden set (dev split) shows whether the N = 20 vs no-rerank gap
+  is real (p < 0.05); (3) a latency budget below ~50 ms per query for reranking -> N = 10.
 
 ## Golden set: grow before trusting small differences (plan, 2026-12-19)
 
