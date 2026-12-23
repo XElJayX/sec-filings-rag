@@ -100,6 +100,32 @@ class TestLoadGolden(unittest.TestCase):
         self.assertIn("line 2 (ko-005): alt_quotes[0]", str(cm.exception))
 
 
+class TestAlsoNeeds(unittest.TestCase):
+    """19/68 plumbing (mine): extra evidence groups for multi-hop questions."""
+    OTHER = "Translation adjustments"
+
+    def test_absent_means_one_group(self):
+        (it,) = load(row())
+        self.assertEqual(it.groups, (it.spans,))
+
+    def test_second_group_located_with_its_alts(self):
+        (it,) = load(row(also_needs=[{"quote": self.OTHER, "alt_quotes": [ALT]}]))
+        o, a = DOC.index(self.OTHER), DOC.index(ALT)
+        self.assertEqual(len(it.groups), 2)
+        self.assertEqual(it.groups[1], ((o, o + len(self.OTHER)), (a, a + len(ALT))))
+        self.assertEqual(it.spans, ((0, len(MAIN)),))  # first group untouched: hit@k means what it always did
+
+    def test_group_overlapping_first_group_rejected(self):
+        with self.assertRaises(ValueError) as cm:
+            load(row(alt_quotes=[ALT], also_needs=[{"quote": "Interest income | 786"}]))
+        self.assertIn("also_needs[0]", str(cm.exception))
+
+    def test_bad_shape_rejected(self):
+        for bad in (["just a string"], {"quote": self.OTHER}, [{"alt_quotes": [ALT]}]):
+            with self.assertRaises(ValueError):
+                load(row(also_needs=bad))
+
+
 class TestEvidenceHit(unittest.TestCase):
     def setUp(self):
         self.it = item([(100, 150), (400, 430)])

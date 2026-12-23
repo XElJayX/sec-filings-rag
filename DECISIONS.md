@@ -188,7 +188,102 @@ is one), and what would make us revisit it. Newest at the bottom.
   since the ceiling at 50 is 0.87); (2) the grown golden set (dev split) shows whether the N = 20 vs no-rerank gap
   is real (p < 0.05); (3) a latency budget below ~50 ms per query for reranking -> N = 10.
 
+## D-009 Query rewriting: not in the pipeline (tested HyDE, multi-query, decomposition)
+
+- **Choice:** no rewriting. The user's question goes unchanged into hybrid retrieval (D-007) and the reranker
+  (D-008). The rewriting code stays in the repo (`secrag.rewrite`, `secrag.llm`), switched off, for the revisit
+  tests. Reasons: the best gain is within 3 questions (the golden-set rule keeps the simpler option), and a rewrite
+  costs ~2 s of LLM time per query, more than every other stage combined (the reranker is 49 ms).
+- **Alternatives:**
+  - HyDE (1 passage, dense only; BM25 keeps the question): r@5 0.63, +0 / -1. Made-up facts ("R&D rose 15%")
+    pulled dense search off-topic.
+  - multi-ans (3 rewrites in 10-K wording, which a 3B model writes as statements with `$X` placeholders): r@5
+    **0.73**, +2 / -0, the best row. Within noise, and it costs 2 s per query.
+  - multi-q (true multi-query, 3 paraphrased questions): r@5 0.67, +0 / -0. Paraphrases land where the question
+    already landed.
+  - decompose: r@5 0.57, +0 / -3. It over-split 6 of 25 single-topic questions, lost context ("What held that
+    improvement back?"), and once answered instead of splitting ("... was $13.4 billion").
+  - all (every search, 9 lists fused): r@5 0.67, +0 / -0. Diluted: the original question is 1 vote in 9, bad
+    decomposition lists vote too, and it costs 3 LLM calls.
+- **Evidence:** `py eval/rewrite_experiment.py` (2026-12-20). Recursive 500 chunks, rewrite -> hybrid -> top N = 20
+  -> reranker scores against the ORIGINAL question -> top K = 5; llama3.2 (3B) via Ollama, temperature 0, rewrites
+  cached in `eval/rewrite_cache.json`; 30 golden questions, each searched inside its own filing.
+
+  | strategy | searches | ceiling@20 | r@5 | b2.5k | r@5 vs none | r@5 table |
+  |---|---|---|---|---|---|---|
+  | **none** | 1.0 | 0.77 | **0.67** | 0.67 | - | 0.50 |
+  | hyde | 2.0 | 0.83 | 0.63 | 0.63 | +0 / -1 | 0.40 |
+  | multi-ans | 4.0 | 0.87 | 0.73 | 0.73 | +2 / -0 | 0.70 |
+  | multi-q | 3.6 | 0.80 | 0.67 | 0.67 | +0 / -0 | 0.50 |
+  | decompose | 2.4 | 0.77 | 0.57 | 0.57 | +0 / -3 | 0.40 |
+  | all | 9.0 | 0.87 | 0.67 | 0.67 | +0 / -0 | 0.50 |
+
+  - Effect size: the best row is +2 / -0, sign test p = 0.5. Not beyond noise.
+  - What helps retrieval is 10-K-style answer wording, not rewording the question: multi-q +0, multi-ans +2.
+  - HyDE raised the ceiling (0.77 -> 0.83) but lowered r@5: its made-up facts pulled dense search off-topic, and new
+    candidates only help if the reranker can pick them, which D-008 showed it can't.
+- **Revisit if:** (1) on the grown golden set (~150, dev split), multi-ans beats none with p < 0.05 -> switch it on,
+  then confirm on the locked test split; (2) rewrite latency drops below ~200 ms per query (smaller or faster
+  model, or caching repeat queries) AND multi-ans is still ahead on the dev split -> switch it on; (3) the reranker
+  is replaced under D-008's revisit -> re-run this experiment, since HyDE and multi-ans raise the ceiling (0.83 /
+  0.87) and a better reranker may turn that into r@5.
+- **Update 2026-12-22 (D-010):** the decomposition verdict above was measured with hit@5, which only checks the
+  first evidence group, so it is blind to the second fact, which is the one decomposition exists to fetch. It does
+  not show that decomposition fails on multi-hop questions. Re-test: decompose only multi-hop questions (route the
+  rest unchanged), graded with ev-rec@5 on the dev split. Only 3 of 15 dev multi-hop questions get both facts
+  without it.
+
+## D-010 Retrieval metrics: evidence recall@5 is the headline; dev/test split
+
+- **Choice:** decisions are made on **ev-rec@5** (evidence recall: the fraction of a question's evidence groups
+  found in the top 5). **hit@5** (the "recall@5" of D-004 to D-009, really a hit rate) stays as a secondary column so
+  every table from 19/64 to 19/67 can still be compared. **MRR@5** (how high the first evidence chunk sits) and
+  **nDCG@5** (how close the top 5 is to the ideal order, with extra credit for a chunk holding both facts) are also
+  secondary: they see position, which ev-rec ignores. **P@5 is dropped.**
+  - ev-rec sees every fact a question needs; hit only checks the first group (the stored `quote`), so it
+    over-counts half-retrieved multi-hop questions and under-counts ones that found only the second fact.
+  - P@5 measures the qrels, not the retriever: most questions have evidence in one chunk, so even a perfect
+    ranking scores P-max = 0.34. Wasted prompt space is what b2.5k measures.
+- **Protocol:** tune on the **dev** split (`eval/golden.jsonl`, 100 questions). The **test** split
+  (`eval/golden_test.jsonl`, 50) is run **once per decision**, never while iterating. Made by `eval/make_split.py`
+  (seed 68; per filing 3 numeric + 3 table + 2 narrative + 2 multi-hop).
+  - The original 30 are always dev: we have tuned on them since 19/64.
+  - A question whose evidence overlaps another question's stays in dev (12 of them), so tuning on one can't leak
+    into its partner in test.
+  - Provenance: the 120 new questions (ids 007-030 per filing) were drafted by an LLM from quotes, and their issues
+    (a quote anchored on another question's row, two multi-hop questions with both facts in one chunk, copied and
+    over-paraphrased wording) were also fixed with an LLM. I checked 10 random questions against their evidence
+    (2026-12-22). Every quote passes `eval/find_quote.py --check`.
+- **Alternatives:**
+  - keep hit@5 as the headline: blind to the second fact of a multi-hop question.
+  - answerable@5 (1 only if every group is found): too strict for comparing retrievers, though it is what the
+    generator will feel (see revisit 1).
+  - nDCG@5 as the headline: includes position and graded credit, but hard to read as a plain number.
+- **Evidence:** `py eval/metrics_experiment.py` (2026-12-22), dev split, recursive 500, each question searched inside
+  its own filing, top 5.
+
+  | pipeline | hit | ev-rec | P | MRR | nDCG |
+  |---|---|---|---|---|---|
+  | bm25 | 0.59 | 0.61 | 0.17 | 0.46 | 0.44 |
+  | dense | 0.54 | 0.55 | 0.14 | 0.41 | 0.38 |
+  | hybrid (D-007) | 0.65 | 0.67 | 0.18 | 0.53 | 0.50 |
+  | **+rerank (D-008)** | **0.70** | **0.69** | 0.18 | **0.57** | **0.54** |
+
+  - On the 15 multi-hop questions, hybrid -> +rerank: hit **+0.20** (0.33 -> 0.53) but ev-rec **+0.03**
+    (0.47 -> 0.50). tsla-006 counted as a hit-rate fix but was a swap: the reranker brought in the revenue row and
+    pushed out the Autobidder passage. aapl-006 lost its only fact (ev-rec 0.5 -> 0.0) and hit didn't notice.
+  - Only 3 of 15 multi-hop questions get both facts into the top 5 under any single-query pipeline.
+  - Diagnosis of +rerank: 26 questions have no evidence in the top 5 (17 are tables, which are 35% of dev),
+    28 have it below rank 1, 46 at rank 1.
+- **Revisit if:** (1) once the generator exists (19/69), answer correctness or faithfulness tracks answerable@5
+  more closely than ev-rec@5 -> make answerable@5 the headline, or report both; (2) the test set rots: when a new
+  fiscal year's 10-Ks (FY2027) are ingested, re-verify every quote and answer and draw a fresh test set; also
+  re-draw after ~5 decisions have used it, since by then it has been tuned on.
+
 ## Golden set: grow before trusting small differences (plan, 2026-12-19)
+
+- **Done 2026-12-22 (D-010):** 150 questions, split 100 dev / 50 test. Short of the plan in two places: 25
+  multi-hop questions, not >= 30, and the wording fixes were made with an LLM rather than by hand.
 
 - n = 30 detects large effects (structural chunking: ~26 questions) and bugs, not 1-3 question gaps: the 95%
   interval at p = 0.5 is about +/- 0.18, one multi-hop question is 0.20 of its kind, and a true 10-point paired gap

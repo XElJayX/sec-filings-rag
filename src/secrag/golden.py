@@ -9,6 +9,12 @@ eval/golden.jsonl, one JSON object per line:
 
 alt_quotes (DECISIONS D-005): 10-Ks repeat key numbers (MD&A prose, the income statement, segment notes).
 If a retriever returns another place that states the same fact, that is a correct retrieval, not a miss.
+
+also_needs (19/68): a question that needs TWO facts (multi-hop) lists the second (third, ...) here, each
+with its own optional alt_quotes:
+  "also_needs": [{"quote": "the other fact", "alt_quotes": ["the same other fact elsewhere"]}]
+Each entry is one EVIDENCE GROUP. A group is found if ANY of its spans is retrieved (OR inside a group);
+the question is fully answerable only if EVERY group is found (AND across groups).
 """
 import json
 from dataclasses import dataclass
@@ -31,11 +37,17 @@ class GoldItem:
     start: int
     end: int
     alt_spans: tuple = ()  # ((start, end), ...) of each alt quote, in the order given
+    extra_groups: tuple = ()  # one tuple of spans per also_needs entry (its quote first, then its alts)
 
     @property
     def spans(self):
-        """Every acceptable evidence span: the main quote first, then the alt quotes."""
+        """Every acceptable span for the FIRST evidence group: the main quote, then its alt quotes."""
         return ((self.start, self.end),) + tuple(self.alt_spans)
+
+    @property
+    def groups(self):
+        """Every evidence group the question needs: (self.spans, *extra_groups). Length 1 unless multi-hop."""
+        return (self.spans,) + tuple(self.extra_groups)
 
 
 def load_text(doc_id, text_dir=TEXT_DIR):
@@ -96,6 +108,27 @@ def evidence_hit(item, start, end):
 
 
 
+def locate_also_needs(text, also_needs, first_group):
+    """Spans for the optional also_needs field: a tuple with one tuple of spans per entry."""
+    if also_needs is None:
+        return ()
+    if not isinstance(also_needs, list) or not all(isinstance(g, dict) and g.get("quote") for g in also_needs):
+        raise ValueError('also_needs must be a list of {"quote": ..., "alt_quotes": [...]} objects')
+    groups, taken = [], list(first_group)
+    for i, g in enumerate(also_needs):
+        try:
+            main = locate(text, g["quote"])
+            group = (main,) + locate_alts(text, g.get("alt_quotes"), main)
+        except ValueError as e:
+            raise ValueError(f"also_needs[{i}]: {e}") from e
+        for a, b in group:
+            if any(a < d and c < b for c, d in taken):
+                raise ValueError(f"also_needs[{i}] overlaps evidence already listed for this question")
+        taken.extend(group)
+        groups.append(group)
+    return tuple(groups)
+
+
 def load_golden(path=GOLDEN, text_dir=TEXT_DIR):
     items, errors, texts, seen = [], [], {}, set()
     for n, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
@@ -114,7 +147,9 @@ def load_golden(path=GOLDEN, text_dir=TEXT_DIR):
                 texts[row["doc_id"]] = load_text(row["doc_id"], text_dir)
             start, end = locate(texts[row["doc_id"]], row["quote"])
             alts = locate_alts(texts[row["doc_id"]], row.get("alt_quotes"), (start, end))
-            items.append(GoldItem(**{k: row[k] for k in REQUIRED}, start=start, end=end, alt_spans=alts))
+            extra = locate_also_needs(texts[row["doc_id"]], row.get("also_needs"), ((start, end),) + alts)
+            items.append(GoldItem(**{k: row[k] for k in REQUIRED}, start=start, end=end, alt_spans=alts,
+                                  extra_groups=extra))
         except (ValueError, KeyError, FileNotFoundError, json.JSONDecodeError) as e:
             errors.append(f"line {n} ({row.get('id', '?') if isinstance(row, dict) else '?'}): {e}")
     if errors:

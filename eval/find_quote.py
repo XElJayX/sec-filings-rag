@@ -33,6 +33,10 @@ def main(argv):
         docs = sorted({it.doc_id for it in items})
         with_alts = sum(1 for it in items if it.alt_spans)
         print(f"{with_alts} questions have alt_quotes ({sum(len(it.alt_spans) for it in items)} alt spans)")
+        multi = [it for it in items if it.kind == "multi-hop"]
+        lacking = [it.id for it in multi if len(it.groups) < 2]
+        print(f"{len(multi) - len(lacking)}/{len(multi)} multi-hop questions list their other fact(s) in also_needs"
+              + (f"; missing: {', '.join(lacking)}" if lacking else ""))
         print(f"OK: {len(items)} questions, every quote found exactly once. kinds={kinds} docs={docs}")
         return
     if len(argv) != 2:

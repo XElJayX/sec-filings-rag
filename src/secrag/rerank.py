@@ -32,7 +32,7 @@ def rerank(query, candidates, texts, score_pairs, top_k):
     if top_k<=0 or not candidates:
         return []
     if len(set(candidates)) != len(candidates):
-        raise ValueError("Dupicate doc ids")
+        raise ValueError("Duplicate doc ids")
     results = []
     pairs = [(query,texts[i]) for i in candidates]
 

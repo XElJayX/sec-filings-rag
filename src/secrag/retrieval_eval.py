@@ -6,6 +6,8 @@ A chunk "hits" a gold item when golden.evidence_hit(item, start, end) is True (a
 or one of its alt_quotes).
 """
 from secrag.golden import evidence_hit
+import math
+
 
 
 def hit_at_k(item, chunks, order, k):
@@ -46,11 +48,11 @@ def hit_within_budget(item, chunks, order, budget):
         if budget_left <=0:
             break
         chunk = chunks[i]
-        contributed_length = min(chunk.end, chunk.start + budget_left)
+        contributed_end = min(chunk.end, chunk.start + budget_left)
 
-        if evidence_hit(item,chunk.start,contributed_length):
+        if evidence_hit(item,chunk.start,contributed_end):
             return 1
-        budget_left -= contributed_length - chunk.start
+        budget_left -= contributed_end - chunk.start
     return 0
         
 
@@ -76,3 +78,98 @@ def summarize(rows):
         result["by_kind"][kind] = (sum(row["r@5"] for row in kind_rows) / len(kind_rows))
 
     return result
+
+# --------------------------------------------------------------------------------------------------------
+# 19/68: real retrieval metrics. hit_at_k above is a HIT RATE (success@k): any span of the FIRST evidence
+# group anywhere in the top k scores 1. It cannot see a multi-hop question that is only half-retrieved,
+# and it cannot see WHERE in the top k the evidence sits. These can.
+#
+# item.groups = (group_0, group_1, ...): one tuple of (start, end) spans per fact the question needs
+# (golden.py, also_needs). A chunk "covers" a group if it overlaps ANY span in that group.
+# Every metric below takes (item, chunks, order, k) like hit_at_k. k <= 0 -> 0.0 for all of them.
+# --------------------------------------------------------------------------------------------------------
+
+def covers(group, chunk):
+    """True if the chunk overlaps any (start, end) span of one evidence group (half-open spans)."""
+    return any(max(chunk.start, start) < min(chunk.end, end) for start, end in group)
+
+
+def _dcg(gains):
+    """Sum of (2 ** gain - 1) / log2(rank + 1) over gains listed best rank first (rank starts at 1)."""
+    return sum((2 ** g - 1) / math.log2(rank + 1) for rank, g in enumerate(gains, start=1))
+
+
+def gain(item, chunk):
+    """TODO 4 (yours): how many of item's evidence groups this one chunk covers (0 .. len(item.groups)).
+
+    This is the chunk's graded relevance. A chunk holding both facts of a multi-hop question is worth 2.
+    Half-open overlap, same test as evidence_hit.
+    """
+    return sum(1 for group in item.groups if covers(group, chunk))
+
+
+def evidence_recall_at_k(item, chunks, order, k):
+    """TODO 5 (yours): fraction of item's evidence groups covered by AT LEAST ONE of the top-k chunks.
+
+    The lesson's recall@k ("of the gold, what fraction is in the top k") with groups as the gold.
+    A group covered by two chunks still counts once. Single-fact questions score 0.0 or 1.0, like hit_at_k.
+    """
+    if k<=0:
+        return 0.0
+    counter = 0 
+    for group in item.groups:
+        for i in order[:k]:
+            if covers(group, chunks[i]):
+                counter +=1
+                break
+    return counter / len(item.groups)
+
+
+
+def precision_at_k(item, chunks, order, k):
+    """TODO 6 (yours): fraction of the top k chunk SLOTS that hold evidence (gain > 0).
+
+    Divide by k, not by how many chunks came back: an empty slot in a 5-chunk prompt is not "precise",
+    it is just short (the lesson's convention).
+    """
+    if k<=0:
+        return 0.0
+    counter = 0
+    for i in order[:k]:
+        hit = gain(item,chunks[i])
+        if hit:
+            counter+=1
+    return counter / k
+    
+
+
+
+def reciprocal_rank(item, chunks, order, k):
+    """TODO 7 (yours): 1 / rank of the first top-k chunk with gain > 0 (rank counts from 1); 0.0 if none.
+
+    Average this over questions and you have MRR@k. Rank 1 -> 1.0, rank 2 -> 0.5, rank 5 -> 0.2.
+    """
+    if k<=0:
+        return 0.0
+    for rank, i in enumerate(order[:k],start=1):
+        if gain(item,chunks[i]):
+            return 1/ rank
+    return 0.0
+
+
+def ndcg_at_k(item, chunks, order, k):
+    """TODO 8 (yours): normalized discounted cumulative gain of the top k.
+
+    DCG  = sum over rank r = 1..k of (2 ** gain(item, chunk at rank r) - 1) / log2(r + 1)
+    IDCG = the same sum for the BEST possible ranking: take the gains of ALL chunks (not only the ones
+           retrieved), sort them high to low, and keep the top k.
+    Return DCG / IDCG, or 0.0 when IDCG is 0 (no chunk anywhere holds evidence).
+    math.log2 is in the stdlib.
+    """
+    if k <=0:
+        return 0.0
+    dcg = _dcg(gain(item, chunks[i]) for i in order[:k])
+    idcg = _dcg(sorted((gain(item, chunk) for chunk in chunks), reverse=True)[:k])
+    if idcg == 0:
+        return 0.0
+    return dcg / idcg
